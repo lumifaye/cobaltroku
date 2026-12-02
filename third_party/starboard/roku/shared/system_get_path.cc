@@ -20,6 +20,7 @@
 #include <unistd.h>
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -107,19 +108,24 @@ bool SbSystemGetPath(SbSystemPathId path_id, char* out_path, int path_size) {
       break;
 
     case kSbSystemPathCacheDirectory:
-      success = GetHomeSubdirectory(".cache/roku", path.data());
+      success = GetHomeSubdirectory(".roku_cache", path.data());
       break;
 
     case kSbSystemPathDebugOutputDirectory:
-      success = GetExecutableDirectory(path.data(), kPathSize) &&
-                AppendPath(path.data(), "/tmp/log") &&
-                EnsureDirectory(path.data());
+      success = GetHomeSubdirectory(".roku_logs", path.data());
       break;
 
-    case kSbSystemPathTempDirectory:
-      success = GetExecutableDirectory(path.data(), kPathSize) &&
-                AppendPath(path.data(), "/tmp") && EnsureDirectory(path.data());
+    case kSbSystemPathTempDirectory: {
+      // An IDK SquashFS image is read-only. Use the environment's writable
+      // temporary directory, not a subdirectory of the executable.
+      const char* tmp = std::getenv("TMPDIR");
+      if (!tmp || tmp[0] == '\0') {
+        tmp = "/tmp";
+      }
+      success = starboard::strlcpy(path.data(), tmp, kPathSize) < kPathSize &&
+                access(path.data(), W_OK | X_OK) == 0;
       break;
+    }
 
     case kSbSystemPathExecutableFile:
       success = GetExecutablePath(path.data(), kPathSize);

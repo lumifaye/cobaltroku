@@ -72,6 +72,13 @@ config("platform_configuration") {
   ]
 }
 
+config("idk_rpath") {
+  # The package stores non-firmware shared libraries next to cobalt. Use
+  # transitive DT_RPATH (rather than DT_RUNPATH) for dependencies of those
+  # libraries, including the decoders that Starboard loads with dlopen().
+  ldflags = [ "-Wl,--disable-new-dtags" ]
+}
+
 config("no_pedantic_warnings") {
   cflags = [
     "-Wno-implicit-fallthrough",

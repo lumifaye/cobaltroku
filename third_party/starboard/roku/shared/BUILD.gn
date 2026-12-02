@@ -86,6 +86,7 @@ static_library("starboard_platform") {
     "decode_target.h",
     "input/key_map.cc",
     "input/key_map.h",
+    "main.cc",  # SbRunStarboardMain() for the normal Cobalt executable.
     "media/media_is_audio_supported.cc",
     "media/media_is_key_system_supported.cc",
     "media/media_is_video_supported.cc",
@@ -259,6 +260,7 @@ static_library("starboard_platform") {
   ]
 
   deps = [
+    "//third_party/dav1d",
     "//third_party/libvpx",
     "//third_party/opus",
   ]
@@ -266,14 +268,5 @@ static_library("starboard_platform") {
   # Dynamic decoder loading uses libdl.
   libs = [
     "dl",
-  ]
-}
-
-static_library("starboard_with_main") {
-  sources = [ "main.cc" ]
-  configs += [ "//starboard/build/config:starboard_implementation" ]
-  deps = [
-    ":starboard_platform",
-    "//starboard:starboard_headers_only",
   ]
 }

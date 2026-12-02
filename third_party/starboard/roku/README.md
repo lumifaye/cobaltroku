@@ -26,26 +26,83 @@ Each binary variant supplies `configuration_public.h`, `args.gn`,
 `platform_configuration/BUILD.gn`, `platform_configuration/configuration.gni`,
 `toolchain/BUILD.gn`, and `BUILD.gn`.
 
-## Build
+## ARM64 sideload releases
 
-Register platforms in `starboard/build/platforms.py`:
+The [Roku ARM64 release workflow](../../../.github/workflows/roku-release.yaml)
+builds `//cobalt:cobalt` from the selected commit and publishes
+`cobalt-roku-arm64.zip` on GitHub Releases. The ZIP contains the
+SDK-generated `cobalt-roku-arm64.squashfs.bin` and [installation instructions](release/INSTALL.md).
+It is not a regular BrightScript ZIP. Roku deprecated the public IDK, and only
+compatible devices and firmware can install native ARM64 IDK apps.
 
+### Provision a release runner
+
+1. Register a dedicated **Linux x64 self-hosted** runner with label `roku-idk`.
+   Use it only for trusted release refs. Install the Chromium Linux build
+   dependencies, Depot Tools (including its Python bootstrap), and GNU binutils.
+   The runner needs access to the servers in `DEPS` and enough RAM and disk for
+   a full Cobalt cross-build. The workflow uses `gclient sync` and `runhooks` to
+   fetch the pinned sources and host toolchains; a Git checkout alone is not enough.
+2. Install an authorized Roku SDK with an ARM64 device sysroot. Confirm that
+   the SDK's ARM64 native sample builds, packages, and installs on the intended
+   device before enabling Cobalt releases. Set these variables in the **runner
+   service environment**, not in the repository:
+
+   | Variable | Value |
+   | --- | --- |
+   | `ROKU_SDK_ROOT` | Absolute SDK directory containing `bin/mksquashfs_roku`. The target toolchains default to `bin/clang`, `bin/clang++`, and `bin/llvm-*` here. Use an SDK-compatible version of Clang that supports this Cobalt revision. |
+   | `ROKU_SYSROOT` | Absolute path of the SDK's ARM64 target sysroot, with the target C/C++ ABI and EGL/GLESv2. Both Cobalt and Starboard use it; host build tools do not. |
+   | `ROKU_IDK_PACK_ARGS` | JSON array of the arguments to `mksquashfs_roku` from the installed SDK sample recipe. Replace the sample's channel directory and output arguments with `{stage}` and `{image}`, respectively. Omit the executable name. Use the flags and argument order for your SDK; the script never calls generic `mksquashfs`. |
+   | `ROKU_IDK_UNSQUASHFS` | Optional path to a compatible `unsquashfs` executable if the runner's default cannot read the SDK's images. It must support `-no-progress -d DEST IMAGE`. |
+   | `ROKU_FIRMWARE_LIBS_FILE` | Absolute path to a text file listing ELF library names supplied by the target firmware, one per line. Use the SDK and device documentation. Do not list libraries that are present only on the build machine. |
+   | `ROKU_RUNTIME_LIB_DIR` | Absolute directory of any **redistributable ARM64** runtime libraries not supplied by firmware or the Cobalt build. Make each library available under its ELF dependency name (symlinks are fine). If any are packaged, this directory must also contain `runtime-notices.txt`. Do not put SDK system libraries here. |
+
+   For a nonstandard SDK compiler layout, the target toolchains support
+   `ROKU_TOOLCHAIN_PREFIX` and the `GN_*_COMPILER` / `GN_*_FLAGS` overrides in
+   [`overridable_gcc_toolchain.gni`](../../../starboard/shared/toolchain/overridable_gcc_toolchain.gni).
+   Never substitute host libraries or a generic Linux target sysroot.
+
+   The port loads FFmpeg dynamically for AAC/H.264. Supply a compatible
+   `libavcodec`/`libavformat`/`libavutil` trio via firmware or the runtime directory
+   (for example, `libavcodec.so.61`, `libavformat.so.61`, `libavutil.so.59` for
+   FFmpeg 7.1). The release step checks the transitive ELF dependencies of
+   bundled libraries too.
+3. Set the GitHub Actions repository variable `ROKU_RELEASE_ENABLED` to `true`
+   **after** the runner is online and provisioned. Without it the hosted
+   preflight fails before scheduling a build. With it set, an offline
+   `roku-idk` runner leaves the job queued until GitHub can schedule it.
+
+### Publish
+
+Push a `vX.Y.Z` tag (optionally with a suffix like `-rc.1`) on a commit containing
+this workflow, or run **Roku ARM64 release** in the Actions tab, select the ref to
+build, and enter the release tag. GitHub requires the workflow on the default
+branch for manual dispatch. Manual dispatch creates a missing tag only after a
+successful build; an existing tag must point at the selected commit. Releases
+are not overwritten.
+
+Packaging validates the executable, Starboard, the runtime library closure,
+resource pack, fonts, certificate set, manifest, launcher, and images. It then
+extracts the SDK's image and verifies that all staged files survived packaging.
+Only that ZIP is passed to the publishing job. These checks are not a substitute
+for launching the app on the intended device.
+
+### Local build on the provisioned host
+
+After running `gclient sync` and the hooks, from the Cobalt checkout:
+
+```sh
+python3 third_party/starboard/roku/release/package.py check-sdk
+python3 cobalt/build/gn.py --no-rbe --no-check -p roku-arm64 -c gold \
+  --root-target=//cobalt:cobalt
+ninja -C out/roku-arm64_gold cobalt:cobalt
+python3 third_party/starboard/roku/release/package.py package \
+  --build-dir out/roku-arm64_gold --tag v0.1.0 \
+  --output out/cobalt-roku-arm64.zip
 ```
-'roku-arm': 'third_party/starboard/roku/arm',
-'roku-arm64': 'third_party/starboard/roku/arm64',
-```
 
-Then generate a build with:
-
-```
-python3 cobalt/build/gn.py -c debug -p roku-arm
-ninja -C out/roku-arm_debug nplb
-```
-
-The default toolchain uses the Roku SDK's Clang toolchain. Set `ROKU_SDK_ROOT`
-to the SDK installation and, when necessary, provide `ROKU_TOOLCHAIN_PREFIX`,
-`ROKU_SYSROOT`, and the `GN_*_COMPILER` / `GN_*_FLAGS` overrides used by
-`overridable_gcc_toolchain.gni`.
+`roku-arm` remains a registered build platform, but the release workflow does
+not publish ARMv7 images.
 
 ## Assumptions and open integration items
 
@@ -80,7 +137,6 @@ input event source were not provided with the initial port request:
 
 ## Validation
 
-This port is structurally complete and uses the shared POSIX/Starboard
-implementations. It should be validated with NPLB, Starboard unit tests, and
-on-device testing in the Roku SDK environment. A local GN/Ninja/Clang build
-was not possible in this checkout because those tools are not installed.
+This port uses the shared POSIX/Starboard implementations. Validate builds
+with NPLB, Starboard unit tests, and on-device testing in the Roku SDK
+environment before relying on them.

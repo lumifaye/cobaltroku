@@ -24,9 +24,6 @@ if (!sb_is_evergreen) {
   static_library("starboard_platform_with_main") {
     check_includes = false
     configs += [ "//starboard/build/config:starboard_implementation" ]
-    public_deps = [
-      ":starboard_platform",
-      "//third_party/starboard/roku/shared:starboard_with_main",
-    ]
+    public_deps = [ ":starboard_platform" ]
   }
 }

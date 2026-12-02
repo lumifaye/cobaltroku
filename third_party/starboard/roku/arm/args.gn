@@ -7,16 +7,11 @@ starboard_target_platform = "roku-arm"
 arm_float_abi = "hard"
 is_clang = true
 
-# Roku SDK locations. These may be set in the environment or on the GN command
-# line; the toolchain also reads the same environment variables.
-roku_sdk_root = getenv("ROKU_SDK_ROOT")
-roku_sysroot = getenv("ROKU_SYSROOT")
-
-# The Cobalt toolchain builds the application/library against the host-side
-# hermetic runtime, not against the Roku device sysroot. Avoid Chromium's
-# Debian sysroot auto-detection, which is not a Roku sysroot.
-use_sysroot = false
-target_sysroot = ""
+# Both the standalone Cobalt executable and libstarboard use the SDK compiler.
+# Host tools still use Chromium's host toolchain and sysroot.
+custom_toolchain = "//third_party/starboard/roku/arm/toolchain:cobalt"
+target_sysroot = getenv("ROKU_SYSROOT")
+assert(target_sysroot != "", "Set ROKU_SYSROOT to the Roku SDK target sysroot.")
 
 # Roku devices typically use a software compositor or native Wayland/EGL
 # surface. Keep the standard Cobalt Linux media/audio configuration baseline.

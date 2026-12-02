@@ -17,7 +17,6 @@ import("//starboard/shared/toolchain/overridable_gcc_toolchain.gni")
 
 declare_args() {
   roku_sdk_root = getenv("ROKU_SDK_ROOT")
-  roku_sysroot = getenv("ROKU_SYSROOT")
   roku_toolchain_prefix = getenv("ROKU_TOOLCHAIN_PREFIX")
 }
 
@@ -41,6 +40,23 @@ if (roku_toolchain_prefix != "") {
   _roku_nm = "${roku_sdk_root}/bin/llvm-nm"
 }
 
+# Non-hermetic Cobalt needs the same target ABI and SDK as Starboard, but
+# builds the browser with Chromium's default C++ language mode.
+overridable_gcc_toolchain("cobalt") {
+  cc = _roku_cc
+  cxx = _roku_cxx
+  ld = _roku_cxx
+  ar = _roku_ar
+  readelf = _roku_readelf
+  nm = _roku_nm
+  toolchain_args = {
+    current_cpu = "arm"
+    current_os = "linux"
+    use_remoteexec = false
+    sysroot = target_sysroot
+  }
+}
+
 overridable_gcc_toolchain("starboard") {
   cc = _roku_cc
   cxx = _roku_cxx
@@ -56,7 +72,7 @@ overridable_gcc_toolchain("starboard") {
     build_base_with_cpp17 = true
     enable_base_tracing = false
     use_remoteexec = false
-    sysroot = roku_sysroot
+    sysroot = target_sysroot
   }
 }
 
@@ -75,6 +91,6 @@ overridable_gcc_toolchain("native_target") {
     build_base_with_cpp17 = true
     enable_base_tracing = false
     use_remoteexec = false
-    sysroot = roku_sysroot
+    sysroot = target_sysroot
   }
 }
