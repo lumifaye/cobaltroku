@@ -41,7 +41,7 @@ jobs:
             exit 1
           fi
           if [[ "$ROKU_RELEASE_ENABLED" != true ]]; then
-            echo '::error::Provision the ARM64 Roku IDK runner first, then set ROKU_RELEASE_ENABLED=true. See third_party/starboard/roku/README.md.'
+            echo '::error::Register an online Linux x64 self-hosted runner labeled roku-idk with the ARM64 Roku SDK, then set the Actions repository variable ROKU_RELEASE_ENABLED=true. See third_party/starboard/roku/README.md.'
             exit 1
           fi
           echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"

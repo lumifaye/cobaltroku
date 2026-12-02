@@ -37,16 +37,23 @@ compatible devices and firmware can install native ARM64 IDK apps.
 
 ### Provision a release runner
 
-1. Register a dedicated **Linux x64 self-hosted** runner with label `roku-idk`.
-   Use it only for trusted release refs. Install the Chromium Linux build
-   dependencies, Depot Tools (including its Python bootstrap), and GNU binutils.
-   The runner needs access to the servers in `DEPS` and enough RAM and disk for
-   a full Cobalt cross-build. The workflow uses `gclient sync` and `runhooks` to
-   fetch the pinned sources and host toolchains; a Git checkout alone is not enough.
-2. Install an authorized Roku SDK with an ARM64 device sysroot. Confirm that
-   the SDK's ARM64 native sample builds, packages, and installs on the intended
-   device before enabling Cobalt releases. Set these variables in the **runner
-   service environment**, not in the repository:
+The runner is a Linux PC or VM that builds Cobalt; it is **not** your Roku.
+`roku-idk` is a label GitHub uses to find that machine. It does not create a
+machine or install an SDK. The hosted jobs check release configuration and
+upload the ZIP; they do not build the native app.
+
+1. In the repository, go to **Settings → Actions → Runners → New self-hosted
+   runner**, select **Linux / x64**, and follow GitHub's setup instructions on
+   a dedicated Linux machine. Add the custom label `roku-idk` and use the
+   runner only for trusted code. Install the Chromium Linux build dependencies,
+   Depot Tools (including its Python bootstrap), and GNU binutils. The runner
+   needs access to the servers in `DEPS` and enough RAM and disk for a full
+   Cobalt build. `gclient sync` and `runhooks` fetch the pinned sources and
+   host toolchains; a Git checkout alone is not enough.
+2. Install an authorized Roku SDK with an ARM64 device sysroot and image
+   packager. Confirm that its ARM64 sample builds, packages, and installs on
+   the intended device. Keep the SDK out of Git. Set these variables in the
+   **runner service environment**, not in the repository:
 
    | Variable | Value |
    | --- | --- |
@@ -67,10 +74,12 @@ compatible devices and firmware can install native ARM64 IDK apps.
    (for example, `libavcodec.so.61`, `libavformat.so.61`, `libavutil.so.59` for
    FFmpeg 7.1). The release step checks the transitive ELF dependencies of
    bundled libraries too.
-3. Set the GitHub Actions repository variable `ROKU_RELEASE_ENABLED` to `true`
-   **after** the runner is online and provisioned. Without it the hosted
-   preflight fails before scheduling a build. With it set, an offline
-   `roku-idk` runner leaves the job queued until GitHub can schedule it.
+3. Start the runner service and check that the `roku-idk` runner shows **Idle**
+   in the Runners list. In **Settings → Secrets and variables → Actions →
+   Variables**, create the repository variable `ROKU_RELEASE_ENABLED` with
+   value `true`. This confirms setup so the preflight can queue the build. If
+   the runner goes offline, the build waits for it; setting the variable alone
+   cannot produce a release.
 
 ### Publish
 

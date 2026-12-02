@@ -2,17 +2,11 @@
 self-hosted-runner:
   # Labels of self-hosted runner in array of strings.
   labels:
-    - chrobalt-linux-runner
+    - roku-idk
     - odt-runner
 
 # Path-specific configurations.
 paths:
-  # TODO: Outstanding linting failures
-  .github/workflows/main.yaml:
-    # List of regular expressions to filter errors by the error messages.
-    ignore:
-      # Ignore the specific error from shellcheck
-      - 'shellcheck reported issue in this script: (SC2004|SC2086):.+'
   .github/workflows/label-cherry-pick.yaml:
     # List of regular expressions to filter errors by the error messages.
     ignore:
