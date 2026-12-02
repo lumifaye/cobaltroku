@@ -74,12 +74,17 @@ compatible devices and firmware can install native ARM64 IDK apps.
 
 ### Publish
 
-Push a `vX.Y.Z` tag (optionally with a suffix like `-rc.1`) on a commit containing
-this workflow, or run **Roku ARM64 release** in the Actions tab, select the ref to
-build, and enter the release tag. GitHub requires the workflow on the default
-branch for manual dispatch. Manual dispatch creates a missing tag only after a
-successful build; an existing tag must point at the selected commit. Releases
-are not overwritten.
+- **Tag:** Push a `vX.Y.Z` tag (optionally with a suffix like `-rc.1`) on a commit
+  containing this workflow.
+- **Branch:** Put a `Roku-Release: v0.1.0` trailer at the end of the tip commit
+  message, separated from the rest of the message by a blank line, and push the
+  branch. This works even if the workflow isn't on the default branch. Ordinary
+  branch pushes skip the release jobs.
+- **Manual:** When the workflow is available in the Actions tab, choose
+  **Roku ARM64 release**, select the ref, and enter the release tag.
+
+Branch and manual runs create a missing tag only after a successful build. An
+existing tag must point at the selected commit, and releases are not overwritten.
 
 Packaging validates the executable, Starboard, the runtime library closure,
 resource pack, fonts, certificate set, manifest, launcher, and images. It then
