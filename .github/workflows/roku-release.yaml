@@ -19,7 +19,7 @@ jobs:
     # Ordinary branch pushes must not run the SDK build or create a release.
     if: >-
       github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' ||
-      contains(github.event.head_commit.message, 'Roku-Release:')
+      startsWith(github.event.head_commit.message, 'Roku-Release: ')
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.config.outputs.tag }}
@@ -33,7 +33,8 @@ jobs:
           ROKU_RELEASE_ENABLED: ${{ vars.ROKU_RELEASE_ENABLED }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == branch ]]; then
-            RELEASE_TAG=$(git interpret-trailers --parse <<< "$PUSH_MESSAGE" | sed -n 's/^Roku-Release: //p')
+            subject=${PUSH_MESSAGE%%$'\n'*}
+            RELEASE_TAG=${subject#Roku-Release: }
           fi
           if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9][A-Za-z0-9.+-]*)?$ ]]; then
             echo '::error::Use a release tag like v0.1.0 or v0.1.0-rc.1.'

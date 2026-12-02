@@ -76,10 +76,11 @@ compatible devices and firmware can install native ARM64 IDK apps.
 
 - **Tag:** Push a `vX.Y.Z` tag (optionally with a suffix like `-rc.1`) on a commit
   containing this workflow.
-- **Branch:** Put a `Roku-Release: v0.1.0` trailer at the end of the tip commit
-  message, separated from the rest of the message by a blank line, and push the
-  branch. This works even if the workflow isn't on the default branch. Ordinary
-  branch pushes skip the release jobs.
+- **Branch:** Push a commit with the subject `Roku-Release: v0.1.0`. To request
+  a release without changing any files, use
+  `git commit --allow-empty -m 'Roku-Release: v0.1.0'` before pushing.
+  This works even if the workflow isn't on the default branch. Ordinary branch
+  pushes skip the release jobs.
 - **Manual:** When the workflow is available in the Actions tab, choose
   **Roku ARM64 release**, select the ref, and enter the release tag.
 
