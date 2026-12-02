@@ -1,0 +1,27 @@
+# Roku ARMv7-A hard-float build arguments.
+import("//cobalt/build/configs/linux_common.gn")
+
+target_cpu = "arm"
+target_os = "linux"
+starboard_target_platform = "roku-arm"
+arm_float_abi = "hard"
+is_clang = true
+
+# Roku SDK locations. These may be set in the environment or on the GN command
+# line; the toolchain also reads the same environment variables.
+roku_sdk_root = getenv("ROKU_SDK_ROOT")
+roku_sysroot = getenv("ROKU_SYSROOT")
+
+# The Cobalt toolchain builds the application/library against the host-side
+# hermetic runtime, not against the Roku device sysroot. Avoid Chromium's
+# Debian sysroot auto-detection, which is not a Roku sysroot.
+use_sysroot = false
+target_sysroot = ""
+
+# Roku devices typically use a software compositor or native Wayland/EGL
+# surface. Keep the standard Cobalt Linux media/audio configuration baseline.
+use_alsa = false
+use_pulseaudio = false
+enable_vulkan = false
+angle_enable_vulkan = false
+enable_library_cdms = false

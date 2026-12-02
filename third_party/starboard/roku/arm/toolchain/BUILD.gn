@@ -1,0 +1,80 @@
+# Copyright 2026 The Cobalt Authors. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+import("//starboard/build/config/toolchain_variables.gni")
+import("//starboard/shared/toolchain/overridable_gcc_toolchain.gni")
+
+declare_args() {
+  roku_sdk_root = getenv("ROKU_SDK_ROOT")
+  roku_sysroot = getenv("ROKU_SYSROOT")
+  roku_toolchain_prefix = getenv("ROKU_TOOLCHAIN_PREFIX")
+}
+
+_roku_cc = "clang"
+_roku_cxx = "clang++"
+_roku_ar = "llvm-ar"
+_roku_readelf = "llvm-readelf"
+_roku_nm = "llvm-nm"
+
+if (roku_toolchain_prefix != "") {
+  _roku_cc = "${roku_toolchain_prefix}clang"
+  _roku_cxx = "${roku_toolchain_prefix}clang++"
+  _roku_ar = "${roku_toolchain_prefix}ar"
+  _roku_readelf = "${roku_toolchain_prefix}readelf"
+  _roku_nm = "${roku_toolchain_prefix}nm"
+} else if (roku_sdk_root != "") {
+  _roku_cc = "${roku_sdk_root}/bin/clang"
+  _roku_cxx = "${roku_sdk_root}/bin/clang++"
+  _roku_ar = "${roku_sdk_root}/bin/llvm-ar"
+  _roku_readelf = "${roku_sdk_root}/bin/llvm-readelf"
+  _roku_nm = "${roku_sdk_root}/bin/llvm-nm"
+}
+
+overridable_gcc_toolchain("starboard") {
+  cc = _roku_cc
+  cxx = _roku_cxx
+  ld = _roku_cxx
+  ar = _roku_ar
+  readelf = _roku_readelf
+  nm = _roku_nm
+  toolchain_args = {
+    current_cpu = "arm"
+    current_os = "linux"
+    is_starboard = true
+    use_cxx17 = true
+    build_base_with_cpp17 = true
+    enable_base_tracing = false
+    use_remoteexec = false
+    sysroot = roku_sysroot
+  }
+}
+
+overridable_gcc_toolchain("native_target") {
+  cc = _roku_cc
+  cxx = _roku_cxx
+  ld = _roku_cxx
+  ar = _roku_ar
+  readelf = _roku_readelf
+  nm = _roku_nm
+  toolchain_args = {
+    current_cpu = "arm"
+    current_os = "linux"
+    is_starboard = false
+    use_cxx17 = true
+    build_base_with_cpp17 = true
+    enable_base_tracing = false
+    use_remoteexec = false
+    sysroot = roku_sysroot
+  }
+}
