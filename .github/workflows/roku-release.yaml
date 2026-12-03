@@ -1,0 +1,206 @@
+name: Roku ARM64 release
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag for the selected commit (for example v0.1.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    # Ordinary branch pushes must not run the SDK build or create a release.
+    if: >-
+      github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' ||
+      startsWith(github.event.head_commit.message, 'Roku-Release: ')
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.config.outputs.tag }}
+    steps:
+      - name: Check release configuration
+        id: config
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          PUSH_MESSAGE: ${{ github.event.head_commit.message }}
+          ROKU_SDK_URL: ${{ secrets.ROKU_SDK_URL }}
+          ROKU_SDK_SHA256: ${{ vars.ROKU_SDK_SHA256 }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == branch ]]; then
+            subject=${PUSH_MESSAGE%%$'\n'*}
+            RELEASE_TAG=${subject#Roku-Release: }
+          fi
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9][A-Za-z0-9.+-]*)?$ ]]; then
+            echo '::error::Use a release tag like v0.1.0 or v0.1.0-rc.1.'
+            exit 1
+          fi
+          if [[ "$ROKU_SDK_URL" != https://* ]]; then
+            echo '::error::Set the ROKU_SDK_URL Actions secret to a private HTTPS URL for an authorized ARM64 Roku SDK bundle. See third_party/starboard/roku/README.md.'
+            exit 1
+          fi
+          if [[ ! "$ROKU_SDK_SHA256" =~ ^[0-9a-fA-F]{64}$ ]]; then
+            echo '::error::Set the ROKU_SDK_SHA256 Actions variable to the SDK bundle checksum.'
+            exit 1
+          fi
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build and verify native IDK image
+    needs: preflight
+    runs-on: ${{ vars.ROKU_HOSTED_BUILD_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 360
+    outputs:
+      commit: ${{ steps.revision.outputs.sha }}
+    env:
+      DEPOT_TOOLS_UPDATE: '0'
+      DEPOT_TOOLS_METRICS: '0'
+    defaults:
+      run:
+        shell: bash
+        working-directory: roku-ci/src
+    steps:
+      - name: Check build runner
+        working-directory: .
+        run: |
+          if [[ "$RUNNER_ENVIRONMENT" != github-hosted || "$RUNNER_OS" != Linux || "$RUNNER_ARCH" != X64 ]]; then
+            echo '::error::Roku releases require a GitHub-hosted Ubuntu x64 runner.'
+            exit 1
+          fi
+
+      - name: Make space for Cobalt on the standard runner
+        if: vars.ROKU_HOSTED_BUILD_RUNNER == ''
+        working-directory: .
+        run: |
+          # These preinstalled SDKs are not needed for the Roku cross-build.
+          sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          df -h "$GITHUB_WORKSPACE"
+
+      - name: Check out release commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          path: roku-ci/src
+          persist-credentials: false
+
+      - name: Install host build dependencies
+        run: |
+          build/install-build-deps.sh --no-prompt --no-arm --no-nacl \
+            --no-chromeos-fonts --no-backwards-compatible
+          sudo apt-get install -y --no-install-recommends squashfs-tools
+
+      - name: Download and verify the Roku SDK
+        env:
+          ROKU_SDK_URL: ${{ secrets.ROKU_SDK_URL }}
+          ROKU_SDK_SHA256: ${{ vars.ROKU_SDK_SHA256 }}
+        run: python3 third_party/starboard/roku/release/setup_sdk.py
+
+      - name: Install pinned Depot Tools
+        run: |
+          depot_tools="$RUNNER_TEMP/depot_tools"
+          git init --quiet "$depot_tools"
+          git -C "$depot_tools" fetch --depth=1 \
+            https://chromium.googlesource.com/chromium/tools/depot_tools.git \
+            4a978d8f1f3567d5bd729aec018bfc345a14e1cd
+          git -C "$depot_tools" checkout --detach FETCH_HEAD
+          source "$depot_tools/bootstrap_python3"
+          bootstrap_python3
+          echo "$depot_tools" >> "$GITHUB_PATH"
+
+      - name: Sync pinned Cobalt dependencies and run hooks
+        id: revision
+        working-directory: roku-ci
+        run: |
+          commit=$(git -C src rev-parse HEAD)
+          gclient config --name src --custom-var='checkout_configuration="small"' \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          echo "target_cpu = ['x64', 'arm64']" >> .gclient
+          gclient sync --shallow --no-history --nohooks --revision "src@$commit"
+          gclient runhooks
+          if [[ "$(git -C src rev-parse HEAD)" != "$commit" ]]; then
+            echo '::error::gclient changed the source revision.'
+            exit 1
+          fi
+          echo "sha=$commit" >> "$GITHUB_OUTPUT"
+
+      - name: Build Cobalt and package the sideload image
+        env:
+          RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
+        run: |
+          mkdir -p out
+          build_dir=$(mktemp -d out/roku-arm64.XXXXXXXX)
+          trap 'rm -rf -- "$build_dir"' EXIT
+          gn gen "$build_dir" --root-target=//cobalt:cobalt --args='
+            import("//cobalt/build/configs/roku-arm64/args.gn")
+            build_type = "gold"
+            is_official_build = true
+            cobalt_is_release_build = true
+            symbol_level = 0
+          '
+          ninja -C "$build_dir" cobalt:cobalt
+          python3 third_party/starboard/roku/release/package.py package \
+            --build-dir "$build_dir" --tag "$RELEASE_TAG" \
+            --output "$RUNNER_TEMP/roku-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/cobalt-roku-arm64.zip"
+
+      - name: Transfer validated sideload ZIP
+        uses: actions/upload-artifact@4cec3d8aa04e39d1a68397de0c4cd6fb9dce8ec1 # v4.6.1
+        with:
+          name: cobalt-roku-arm64
+          path: ${{ runner.temp }}/roku-${{ github.run_id }}-${{ github.run_attempt }}/cobalt-roku-arm64.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
+
+  publish:
+    name: Publish GitHub Release
+    runs-on: ubuntu-24.04
+    needs: [preflight, build]
+    permissions:
+      contents: write
+    concurrency:
+      group: roku-release-${{ needs.preflight.outputs.tag }}
+      cancel-in-progress: false
+    steps:
+      - name: Download verified build
+        uses: actions/download-artifact@cc203385981b70ca67e1cc392babf9cc229d5806 # v4.1.9
+        with:
+          name: cobalt-roku-arm64
+          path: dist
+
+      - name: Attach ZIP to a versioned release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
+          BUILD_COMMIT: ${{ needs.build.outputs.commit }}
+        run: |
+          test -s dist/cobalt-roku-arm64.zip
+          [[ "$BUILD_COMMIT" =~ ^[a-f0-9]{40}$ ]]
+          # Resolve an existing tag (including an annotated tag) against the built SHA.
+          refs=$(git ls-remote --tags "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" \
+            "refs/tags/$RELEASE_TAG" "refs/tags/$RELEASE_TAG^{}")
+          tag_commit=$(awk 'NR==1 {sha=$1} /\^\{\}$/ {sha=$1} END {print sha}' <<< "$refs")
+          tag_args=(--target "$BUILD_COMMIT")
+          if [[ -n "$tag_commit" ]]; then
+            if [[ "$tag_commit" != "$BUILD_COMMIT" ]]; then
+              echo '::error::The release tag points to a different commit than this build.'
+              exit 1
+            fi
+            tag_args=(--verify-tag)
+          elif [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]; then
+            echo '::error::The release tag was deleted during the build.'
+            exit 1
+          fi
+          if [[ "$RELEASE_TAG" == *-* ]]; then
+            tag_args+=(--prerelease)
+          fi
+          gh release create "$RELEASE_TAG" dist/cobalt-roku-arm64.zip \
+            "${tag_args[@]}" --title "Cobalt Roku ARM64 $RELEASE_TAG" \
+            --notes 'Experimental native IDK build. Extract the ZIP and follow INSTALL.md. Requires compatible ARM64 Roku OS firmware with IDK support.'

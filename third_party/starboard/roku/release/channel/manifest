@@ -1,0 +1,10 @@
+title=Cobalt (Roku ARM64)
+major_version=@MAJOR@
+minor_version=@MINOR@
+build_version=@BUILD@
+idk_app_path=/cobalt
+mm_icon_focus_hd=pkg:/images/icon-hd.png
+mm_icon_focus_sd=pkg:/images/icon-sd.png
+splash_screen_hd=pkg:/images/splash-hd.png
+splash_screen_sd=pkg:/images/splash-sd.png
+splash_min_time=1000

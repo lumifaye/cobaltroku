@@ -1,0 +1,2 @@
+# Roku ARMv8-A/AArch64 platform wrapper.
+import("//third_party/starboard/roku/arm64/args.gn")

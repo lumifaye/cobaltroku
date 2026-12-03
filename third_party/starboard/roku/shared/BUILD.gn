@@ -1,0 +1,272 @@
+# Copyright 2026 The Cobalt Authors. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+import("//build/config/logging.gni")
+import("//starboard/build/config/toolchain_variables.gni")
+import("//starboard/shared/starboard/player/buildfiles.gni")
+
+assert(is_starboard_toolchain)
+
+config("roku_config") {
+  include_dirs = [
+    "//third_party/starboard/roku",
+    # Reusable software decoders include the Linux decode-target header. The
+    # compatibility header forwards those calls to the Roku implementation.
+    "//third_party/starboard/roku/shared/compat",
+  ]
+}
+
+# Symbolization's public define. Mirrors
+# //base/third_party/symbolize:symbolize_config; the upstream target's
+# visibility is restricted to //base/*, so the Roku port builds these sources
+# directly.
+config("roku_symbolize_config") {
+  defines = [ "GLOG_EXPORT=" ]
+}
+
+# Base symbolization support used by SbSystemSymbolize().
+static_library("starboard_base_symbolize") {
+  sources = [
+    "//base/third_party/symbolize/config.h",
+    "//base/third_party/symbolize/demangle.cc",
+    "//base/third_party/symbolize/demangle.h",
+    "//base/third_party/symbolize/glog/logging.h",
+    "//base/third_party/symbolize/glog/raw_logging.h",
+    "//base/third_party/symbolize/symbolize.cc",
+    "//base/third_party/symbolize/symbolize.h",
+    "//base/third_party/symbolize/utilities.h",
+  ]
+
+  defines = []
+  if (print_unsymbolized_stack_traces) {
+    defines += [ "PRINT_UNSYMBOLIZED_STACK_TRACES" ]
+  }
+
+  public_configs = [ ":roku_symbolize_config" ]
+
+  # Match the upstream symbolizer's optimization and code style.
+  configs -= [
+    "//build/config/compiler:chromium_code",
+    "//build/config/compiler:default_optimization",
+  ]
+  configs += [
+    "//build/config/compiler:no_chromium_code",
+    "//build/config/compiler:optimize_max",
+  ]
+
+  deps = [
+    "//starboard:starboard_headers_only",
+    "//starboard/common:common_headers_only",
+  ]
+  check_includes = false
+}
+
+static_library("starboard_platform") {
+  check_includes = false
+  sources = [
+    "application_roku.cc",
+    "application_roku.h",
+    "audio/audio_sink_type_roku.cc",
+    "configuration.cc",
+    "configuration.h",
+    "configuration_constants.cc",
+    "configuration_public.h",
+    "decode_target.cc",
+    "decode_target.h",
+    "input/key_map.cc",
+    "input/key_map.h",
+    "main.cc",  # SbRunStarboardMain() for the normal Cobalt executable.
+    "media/media_is_audio_supported.cc",
+    "media/media_is_key_system_supported.cc",
+    "media/media_is_video_supported.cc",
+    "player/player_components_factory.cc",
+    "system_get_extensions.cc",
+    "system_get_path.cc",
+    "system_get_property.cc",
+    "window.cc",
+    "window_internal.h",
+
+    # EGL/GLES system interface tables.
+    "//starboard/shared/egl/system_egl.cc",
+    "//starboard/shared/gles/system_gles2.cc",
+
+    # Linux/POSIX system helpers.
+    "//starboard/shared/linux/get_home_directory.cc",
+    "//starboard/shared/linux/system_get_random_data.cc",
+    "//starboard/shared/linux/system_get_stack.cc",
+    "//starboard/shared/linux/system_get_total_cpu_memory.cc",
+    "//starboard/shared/linux/system_get_used_cpu_memory.cc",
+    "//starboard/linux/shared/system_has_capability.cc",
+    "//starboard/shared/linux/system_is_debugger_attached.cc",
+    "system_network_status.cc",
+    "//starboard/shared/linux/system_symbolize.cc",
+    "//starboard/shared/linux/time_zone_get_name.cc",
+    "//starboard/shared/posix/environment.cc",
+    "//starboard/shared/posix/free_space.cc",
+    "//starboard/shared/posix/free_space.h",
+    "//starboard/shared/posix/log.cc",
+    "//starboard/shared/posix/log_flush.cc",
+    "//starboard/shared/posix/log_format.cc",
+    "//starboard/shared/posix/log_raw.cc",
+    "//starboard/shared/posix/memory_mapped_file.cc",
+    "//starboard/shared/posix/memory_mapped_file.h",
+    "//starboard/shared/posix/page_internal.cc",
+    "//starboard/shared/posix/set_non_blocking_internal.cc",
+    "//starboard/shared/posix/storage_write_record.cc",
+    "//starboard/shared/posix/system_break_into_debugger.cc",
+    "//starboard/shared/posix/system_clear_last_error.cc",
+    "//starboard/shared/posix/system_get_error_string.cc",
+    "//starboard/shared/posix/system_get_last_error.cc",
+    "//starboard/shared/posix/system_get_locale_id.cc",
+    "//starboard/shared/posix/system_get_number_of_processors.cc",
+
+    # Signals and crash handling.
+    "//starboard/shared/signal/crash_signals.h",
+    "//starboard/shared/signal/crash_signals_sigaction.cc",
+    "//starboard/shared/signal/debug_signals.cc",
+    "//starboard/shared/signal/debug_signals.h",
+    "//starboard/shared/signal/suspend_signals.cc",
+    "//starboard/shared/signal/suspend_signals.h",
+    "//starboard/shared/signal/system_request_conceal.cc",
+    "//starboard/shared/signal/system_request_freeze.cc",
+
+    # Shared Starboard application and event support.
+    "//starboard/shared/starboard/application.cc",
+    "//starboard/shared/starboard/application.h",
+    "//starboard/shared/starboard/event_cancel.cc",
+    "//starboard/shared/starboard/event_schedule.cc",
+    "//starboard/shared/starboard/log_mutex.cc",
+    "//starboard/shared/starboard/log_mutex.h",
+    "//starboard/shared/starboard/log_raw_dump_stack.cc",
+    "//starboard/shared/starboard/log_raw_format.cc",
+    "//starboard/shared/starboard/queue_application.cc",
+    "//starboard/shared/starboard/queue_application.h",
+    "//starboard/shared/starboard/system_get_random_uint64.cc",
+    "//starboard/shared/starboard/system_request_blur.cc",
+    "//starboard/shared/starboard/system_request_focus.cc",
+    "//starboard/shared/starboard/system_request_reveal.cc",
+    "//starboard/shared/starboard/system_request_stop.cc",
+    "//starboard/shared/starboard/system_supports_resume.cc",
+
+    # Audio sink.
+    "//starboard/shared/starboard/audio_sink/audio_sink_create.cc",
+    "//starboard/shared/starboard/audio_sink/audio_sink_destroy.cc",
+    "//starboard/shared/starboard/audio_sink/audio_sink_get_max_channels_5_1.cc",
+    "//starboard/shared/starboard/audio_sink/audio_sink_get_min_buffer_size_in_frames.cc",
+    "//starboard/shared/starboard/audio_sink/audio_sink_get_nearest_supported_sample_frequency.cc",
+    "//starboard/shared/starboard/audio_sink/audio_sink_internal.cc",
+    "//starboard/shared/starboard/audio_sink/audio_sink_internal.h",
+    "//starboard/shared/starboard/audio_sink/audio_sink_is_audio_frame_storage_type_supported_interleaved_only.cc",
+    "//starboard/shared/starboard/audio_sink/audio_sink_is_audio_sample_type_supported_float32_only.cc",
+    "//starboard/shared/starboard/audio_sink/audio_sink_is_valid.cc",
+    "//starboard/shared/starboard/audio_sink/stub_audio_sink_type.cc",
+    "//starboard/shared/starboard/audio_sink/stub_audio_sink_type.h",
+    "//starboard/shared/starboard/decode_target/decode_target_context_runner.cc",
+    "//starboard/shared/starboard/decode_target/decode_target_context_runner.h",
+
+    # DRM. The public port uses the Starboard no-DRM stub.
+    "//starboard/shared/stub/drm_close_session.cc",
+    "//starboard/shared/stub/drm_create_system.cc",
+    "//starboard/shared/stub/drm_destroy_system.cc",
+    "//starboard/shared/stub/drm_generate_session_update_request.cc",
+    "//starboard/shared/stub/drm_get_metrics.cc",
+    "//starboard/shared/stub/drm_is_server_certificate_updatable.cc",
+    "//starboard/shared/stub/drm_update_server_certificate.cc",
+    "//starboard/shared/stub/drm_update_session.cc",
+
+    # Persistent storage.
+    "//starboard/shared/starboard/file_storage/storage_close_record.cc",
+    "//starboard/shared/starboard/file_storage/storage_delete_record.cc",
+    "//starboard/shared/starboard/file_storage/storage_get_record_size.cc",
+    "//starboard/shared/starboard/file_storage/storage_internal.h",
+    "//starboard/shared/starboard/file_storage/storage_open_record.cc",
+    "//starboard/shared/starboard/file_storage/storage_read_record.cc",
+
+    # Media capabilities and buffer policy.
+    "//starboard/shared/starboard/media/media_can_play_mime_and_key_system.cc",
+    "//starboard/shared/starboard/media/media_get_audio_buffer_budget.cc",
+    "//starboard/shared/starboard/media/media_get_audio_configuration.cc",
+    "//starboard/shared/starboard/media/media_get_audio_output_count_single_audio_output.cc",
+    "//starboard/shared/starboard/media/media_get_buffer_allocation_unit.cc",
+    "//starboard/shared/starboard/media/media_get_buffer_garbage_collection_duration_threshold.cc",
+    "//starboard/shared/starboard/media/media_get_initial_buffer_capacity.cc",
+    "//starboard/shared/starboard/media/media_get_video_buffer_budget.cc",
+    "//starboard/shared/starboard/media/media_is_buffer_pool_allocate_on_demand.cc",
+
+    # Microphone: no public Roku microphone backend.
+    "//starboard/shared/stub/microphone_close.cc",
+    "//starboard/shared/stub/microphone_create.cc",
+    "//starboard/shared/stub/microphone_destroy.cc",
+    "//starboard/shared/stub/microphone_get_available.cc",
+    "//starboard/shared/stub/microphone_is_sample_rate_supported.cc",
+    "//starboard/shared/stub/microphone_open.cc",
+    "//starboard/shared/stub/microphone_read.cc",
+
+    # Speech synthesis: not provided by the public Roku SDK contract.
+    "//starboard/shared/stub/speech_synthesis_cancel.cc",
+    "//starboard/shared/stub/speech_synthesis_is_supported.cc",
+    "//starboard/shared/stub/speech_synthesis_speak.cc",
+
+    # Remaining system stubs.
+    "//starboard/shared/stub/media_can_change_type.cc",
+    "//starboard/shared/stub/system_get_total_gpu_memory.cc",
+    "//starboard/shared/stub/system_get_used_gpu_memory.cc",
+    "//starboard/shared/stub/system_hide_splash_screen.cc",
+    "//starboard/shared/stub/system_raise_platform_error.cc",
+    "//starboard/shared/stub/system_sign_with_certification_secret_key.cc",
+
+    # Software decoders and demux-independent media support.
+    "//starboard/shared/ffmpeg/ffmpeg_audio_decoder.h",
+    "//starboard/shared/ffmpeg/ffmpeg_video_decoder.h",
+    "//starboard/shared/libdav1d/dav1d_video_decoder.cc",
+    "//starboard/shared/libdav1d/dav1d_video_decoder.h",
+    "//starboard/shared/libde265/de265_library_loader.cc",
+    "//starboard/shared/libde265/de265_library_loader.h",
+    "//starboard/shared/libde265/de265_video_decoder.cc",
+    "//starboard/shared/libde265/de265_video_decoder.h",
+    "//starboard/shared/libvpx/vpx_video_decoder.cc",
+    "//starboard/shared/libvpx/vpx_video_decoder.h",
+    "//starboard/shared/opus/opus_audio_decoder.cc",
+    "//starboard/shared/opus/opus_audio_decoder.h",
+  ]
+
+  sources += common_player_sources
+
+  configs += [
+    ":roku_config",
+    "//starboard/build/config:starboard_implementation",
+    "//third_party/dav1d:public_dav1d_config",
+    "//third_party/de265_includes",
+  ]
+
+  public_deps = [
+    ":starboard_base_symbolize",
+    "//starboard:starboard_headers_only",
+    "//starboard/common",
+    "//starboard/shared/ffmpeg:ffmpeg_dynamic_load",
+    "//starboard/shared/starboard/media:media_util",
+    "//starboard/shared/starboard/player/filter:filter_based_player_sources",
+  ]
+
+  deps = [
+    "//third_party/dav1d",
+    "//third_party/libvpx",
+    "//third_party/opus",
+  ]
+
+  # Dynamic decoder loading uses libdl.
+  libs = [
+    "dl",
+  ]
+}

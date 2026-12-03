@@ -69,6 +69,8 @@ _COBALT_STARBOARD_PLATFORMS = [
     'linux-x64x11',
     'linux-x64x11-modular',
     'linux-x64x11-no-starboard',
+    'roku-arm',
+    'roku-arm64',
 ]
 _COBALT_ANDROID_PLATFORMS = [
     'android-arm',

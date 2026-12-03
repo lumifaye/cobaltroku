@@ -1,0 +1,19 @@
+# Roku ARMv8-A/AArch64 build arguments.
+import("//cobalt/build/configs/linux_common.gn")
+
+target_cpu = "arm64"
+target_os = "linux"
+starboard_target_platform = "roku-arm64"
+is_clang = true
+
+# Both the standalone Cobalt executable and libstarboard use the SDK compiler.
+# Host tools still use Chromium's host toolchain and sysroot.
+custom_toolchain = "//third_party/starboard/roku/arm64/toolchain:cobalt"
+target_sysroot = getenv("ROKU_SYSROOT")
+assert(target_sysroot != "", "Set ROKU_SYSROOT to the Roku SDK target sysroot.")
+
+use_alsa = false
+use_pulseaudio = false
+enable_vulkan = false
+angle_enable_vulkan = false
+enable_library_cdms = false

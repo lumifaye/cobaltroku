@@ -1,0 +1,92 @@
+# Copyright 2026 The Cobalt Authors. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+import("//starboard/build/config/toolchain_variables.gni")
+
+config("compiler_flags") {
+  cflags = [ "-fno-strict-aliasing" ]
+  cflags_c = [ "-std=c11" ]
+  cflags_cc = []
+  defines = [
+    "EGL_NO_X11",
+    "__STDC_FORMAT_MACROS",
+    "_GNU_SOURCE=1",
+  ]
+  include_dirs = []
+  ldflags = []
+
+  if (is_debug) {
+    cflags += [ "-O0", "-g" ]
+  } else if (is_devel) {
+    cflags += [ "-O2", "-g" ]
+  } else {
+    cflags += [ "-O2", "-gline-tables-only" ]
+  }
+
+  if (is_clang) {
+    cflags += [
+      "-fcolor-diagnostics",
+      "-fvisibility=hidden",
+      "-Wno-covered-switch-default",
+      "-Wno-deprecated",
+      "-Wno-implicit-int-conversion",
+      "-Wno-implicit-int-float-conversion",
+      "-Wno-missing-field-initializers",
+      "-Wno-sign-conversion",
+      "-Wno-unused-local-typedef",
+      "-Wno-unused-parameter",
+      "-Wno-vla-cxx-extension",
+    ]
+    ldflags += [ "-fuse-ld=lld" ]
+  }
+}
+
+config("platform_configuration") {
+  configs = [
+    ":compiler_flags",
+    "//starboard/build/config:starboard",
+  ]
+
+  defines = [
+    # Roku native UI is always full-screen.
+    "SB_ROKU_FULLSCREEN=1",
+  ]
+
+  libs = [
+    "EGL",
+    "GLESv2",
+    "dl",
+    "pthread",
+    "rt",
+  ]
+}
+
+config("idk_rpath") {
+  # The package stores non-firmware shared libraries next to cobalt. Use
+  # transitive DT_RPATH (rather than DT_RUNPATH) for dependencies of those
+  # libraries, including the decoders that Starboard loads with dlopen().
+  ldflags = [ "-Wl,--disable-new-dtags" ]
+}
+
+config("no_pedantic_warnings") {
+  cflags = [
+    "-Wno-implicit-fallthrough",
+    "-Wno-missing-braces",
+    "-Wno-return-type",
+    "-Wno-sometimes-uninitialized",
+    "-Wno-unreachable-code-return",
+    "-Wno-unused-function",
+    "-Wno-unused-result",
+  ]
+}

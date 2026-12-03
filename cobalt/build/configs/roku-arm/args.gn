@@ -1,0 +1,2 @@
+# Roku ARMv7-A hard-float platform wrapper.
+import("//third_party/starboard/roku/arm/args.gn")

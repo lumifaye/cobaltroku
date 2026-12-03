@@ -249,6 +249,17 @@ if (is_ios && target_platform == "tvos") {
       "//cobalt/shell:pak",
       "//tools/v8_context_snapshot",
     ]
+
+    if (starboard_target_platform == "roku-arm64") {
+      configs += [
+        "//third_party/starboard/roku/shared/platform_configuration:idk_rpath",
+      ]
+      data_deps += [
+        ":cobalt_build_info",
+        "//starboard/content/fonts:copy_font_data",
+        "//starboard/content/ssl:copy_ssl_certificates",
+      ]
+    }
   }
 
   if (!is_cobalt_hermetic_build) {

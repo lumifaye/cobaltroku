@@ -26,6 +26,8 @@ except ImportError:
 PLATFORMS = {
     'stub': 'starboard/stub',
     'linux-x64x11': 'starboard/linux/x64x11',
+    'roku-arm': 'third_party/starboard/roku/arm',
+    'roku-arm64': 'third_party/starboard/roku/arm64',
     'android-arm': 'starboard/android/arm',
     'android-arm64': 'starboard/android/arm64',
     'android-x86': 'starboard/android/x86',
