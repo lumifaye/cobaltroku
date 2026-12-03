@@ -20,7 +20,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' ||
       startsWith(github.event.head_commit.message, 'Roku-Release: ')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       tag: ${{ steps.config.outputs.tag }}
     steps:
@@ -30,7 +30,8 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
           PUSH_MESSAGE: ${{ github.event.head_commit.message }}
-          ROKU_RELEASE_ENABLED: ${{ vars.ROKU_RELEASE_ENABLED }}
+          ROKU_SDK_URL: ${{ secrets.ROKU_SDK_URL }}
+          ROKU_SDK_SHA256: ${{ vars.ROKU_SDK_SHA256 }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == branch ]]; then
             subject=${PUSH_MESSAGE%%$'\n'*}
@@ -40,8 +41,12 @@ jobs:
             echo '::error::Use a release tag like v0.1.0 or v0.1.0-rc.1.'
             exit 1
           fi
-          if [[ "$ROKU_RELEASE_ENABLED" != true ]]; then
-            echo '::error::Register an online Linux x64 self-hosted runner labeled roku-idk with the ARM64 Roku SDK, then set the Actions repository variable ROKU_RELEASE_ENABLED=true. See third_party/starboard/roku/README.md.'
+          if [[ "$ROKU_SDK_URL" != https://* ]]; then
+            echo '::error::Set the ROKU_SDK_URL Actions secret to a private HTTPS URL for an authorized ARM64 Roku SDK bundle. See third_party/starboard/roku/README.md.'
+            exit 1
+          fi
+          if [[ ! "$ROKU_SDK_SHA256" =~ ^[0-9a-fA-F]{64}$ ]]; then
+            echo '::error::Set the ROKU_SDK_SHA256 Actions variable to the SDK bundle checksum.'
             exit 1
           fi
           echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
@@ -49,35 +54,71 @@ jobs:
   build:
     name: Build and verify native IDK image
     needs: preflight
-    runs-on: [self-hosted, linux, x64, roku-idk]
+    runs-on: ${{ vars.ROKU_HOSTED_BUILD_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 360
     outputs:
       commit: ${{ steps.revision.outputs.sha }}
     env:
       DEPOT_TOOLS_UPDATE: '0'
+      DEPOT_TOOLS_METRICS: '0'
     defaults:
       run:
         shell: bash
         working-directory: roku-ci/src
     steps:
+      - name: Check build runner
+        working-directory: .
+        run: |
+          if [[ "$RUNNER_ENVIRONMENT" != github-hosted || "$RUNNER_OS" != Linux || "$RUNNER_ARCH" != X64 ]]; then
+            echo '::error::Roku releases require a GitHub-hosted Ubuntu x64 runner.'
+            exit 1
+          fi
+
+      - name: Make space for Cobalt on the standard runner
+        if: vars.ROKU_HOSTED_BUILD_RUNNER == ''
+        working-directory: .
+        run: |
+          # These preinstalled SDKs are not needed for the Roku cross-build.
+          sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          df -h "$GITHUB_WORKSPACE"
+
       - name: Check out release commit
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           path: roku-ci/src
           persist-credentials: false
 
-      - name: Check for the SDK and Depot Tools
+      - name: Install host build dependencies
         run: |
-          python3 third_party/starboard/roku/release/package.py check-sdk
-          command -v gclient || { echo '::error::Install Depot Tools on the runner and add them to PATH.'; exit 1; }
+          build/install-build-deps.sh --no-prompt --no-arm --no-nacl \
+            --no-chromeos-fonts --no-backwards-compatible
+          sudo apt-get install -y --no-install-recommends squashfs-tools
+
+      - name: Download and verify the Roku SDK
+        env:
+          ROKU_SDK_URL: ${{ secrets.ROKU_SDK_URL }}
+          ROKU_SDK_SHA256: ${{ vars.ROKU_SDK_SHA256 }}
+        run: python3 third_party/starboard/roku/release/setup_sdk.py
+
+      - name: Install pinned Depot Tools
+        run: |
+          depot_tools="$RUNNER_TEMP/depot_tools"
+          git init --quiet "$depot_tools"
+          git -C "$depot_tools" fetch --depth=1 \
+            https://chromium.googlesource.com/chromium/tools/depot_tools.git \
+            4a978d8f1f3567d5bd729aec018bfc345a14e1cd
+          git -C "$depot_tools" checkout --detach FETCH_HEAD
+          source "$depot_tools/bootstrap_python3"
+          bootstrap_python3
+          echo "$depot_tools" >> "$GITHUB_PATH"
 
       - name: Sync pinned Cobalt dependencies and run hooks
         id: revision
         working-directory: roku-ci
         run: |
           commit=$(git -C src rev-parse HEAD)
-          rm -f .gclient
-          gclient config --name src "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          gclient config --name src --custom-var='checkout_configuration="small"' \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
           echo "target_cpu = ['x64', 'arm64']" >> .gclient
           gclient sync --shallow --no-history --nohooks --revision "src@$commit"
           gclient runhooks
@@ -114,10 +155,11 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+          overwrite: true
 
   publish:
     name: Publish GitHub Release
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: [preflight, build]
     permissions:
       contents: write

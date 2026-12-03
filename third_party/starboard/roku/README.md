@@ -35,51 +35,57 @@ SDK-generated `cobalt-roku-arm64.squashfs.bin` and [installation instructions](r
 It is not a regular BrightScript ZIP. Roku deprecated the public IDK, and only
 compatible devices and firmware can install native ARM64 IDK apps.
 
-### Provision a release runner
+### Configure GitHub-hosted releases
 
-The runner is a Linux PC or VM that builds Cobalt; it is **not** your Roku.
-`roku-idk` is a label GitHub uses to find that machine. It does not create a
-machine or install an SDK. The hosted jobs check release configuration and
-upload the ZIP; they do not build the native app.
+All release jobs run on GitHub-hosted Ubuntu. You do **not** need to register
+or leave a PC or VM running. GitHub's image does not include Roku's SDK, so the
+build downloads it from private storage at run time. Use only an authorized
+SDK you are permitted to use in CI. Keep the SDK out of Git and GitHub Releases.
 
-1. In the repository, go to **Settings → Actions → Runners → New self-hosted
-   runner**, select **Linux / x64**, and follow GitHub's setup instructions on
-   a dedicated Linux machine. Add the custom label `roku-idk` and use the
-   runner only for trusted code. Install the Chromium Linux build dependencies,
-   Depot Tools (including its Python bootstrap), and GNU binutils. The runner
-   needs access to the servers in `DEPS` and enough RAM and disk for a full
-   Cobalt build. `gclient sync` and `runhooks` fetch the pinned sources and
-   host toolchains; a Git checkout alone is not enough.
-2. Install an authorized Roku SDK with an ARM64 device sysroot and image
-   packager. Confirm that its ARM64 sample builds, packages, and installs on
-   the intended device. Keep the SDK out of Git. Set these variables in the
-   **runner service environment**, not in the repository:
+1. Prepare a `.tar.gz` bundle with this layout at the archive root:
 
-   | Variable | Value |
-   | --- | --- |
-   | `ROKU_SDK_ROOT` | Absolute SDK directory containing `bin/mksquashfs_roku`. The target toolchains default to `bin/clang`, `bin/clang++`, and `bin/llvm-*` here. Use an SDK-compatible version of Clang that supports this Cobalt revision. |
-   | `ROKU_SYSROOT` | Absolute path of the SDK's ARM64 target sysroot, with the target C/C++ ABI and EGL/GLESv2. Both Cobalt and Starboard use it; host build tools do not. |
-   | `ROKU_IDK_PACK_ARGS` | JSON array of the arguments to `mksquashfs_roku` from the installed SDK sample recipe. Replace the sample's channel directory and output arguments with `{stage}` and `{image}`, respectively. Omit the executable name. Use the flags and argument order for your SDK; the script never calls generic `mksquashfs`. |
-   | `ROKU_IDK_UNSQUASHFS` | Optional path to a compatible `unsquashfs` executable if the runner's default cannot read the SDK's images. It must support `-no-progress -d DEST IMAGE`. |
-   | `ROKU_FIRMWARE_LIBS_FILE` | Absolute path to a text file listing ELF library names supplied by the target firmware, one per line. Use the SDK and device documentation. Do not list libraries that are present only on the build machine. |
-   | `ROKU_RUNTIME_LIB_DIR` | Absolute directory of any **redistributable ARM64** runtime libraries not supplied by firmware or the Cobalt build. Make each library available under its ELF dependency name (symlinks are fine). If any are packaged, this directory must also contain `runtime-notices.txt`. Do not put SDK system libraries here. |
+   ```text
+   sdk/                  # SDK tree with bin/mksquashfs_roku and host toolchain
+   sysroot/              # Roku ARM64 target headers and libraries
+   pack-args.json        # mksquashfs_roku argument array from the SDK sample
+   firmware-libs.txt     # one firmware-provided ELF library name per line
+   runtime/              # optional: redistributable ARM64 shared libraries
+   ```
 
-   For a nonstandard SDK compiler layout, the target toolchains support
-   `ROKU_TOOLCHAIN_PREFIX` and the `GN_*_COMPILER` / `GN_*_FLAGS` overrides in
-   [`overridable_gcc_toolchain.gni`](../../../starboard/shared/toolchain/overridable_gcc_toolchain.gni).
-   Never substitute host libraries or a generic Linux target sysroot.
+   - `sdk/bin/` must contain executable `mksquashfs_roku`, `clang`, `clang++`,
+     `llvm-ar`, `llvm-readelf`, and `llvm-nm`. Use SDK-compatible Clang that
+     supports this Cobalt revision. Wrappers or relative symlinks within the
+     archive are fine. Include a compatible `sdk/bin/unsquashfs` if the
+     standard Ubuntu unpacker cannot read the SDK's images.
+   - In `pack-args.json`, use the SDK sample's argument order and flags. Replace
+     its input directory and output image arguments with `{stage}` and
+     `{image}` (one of each). Do not include the packer executable name.
+   - List only libraries provided by the device firmware in `firmware-libs.txt`.
+     Supply any other runtime libraries under their ELF dependency names in
+     `runtime/`, with `runtime-notices.txt` if they are redistributed. The port
+     loads FFmpeg dynamically for AAC/H.264, so it needs a matched
+     `libavcodec`/`libavformat`/`libavutil` set either in firmware or `runtime/`.
+     Do not bundle SDK system libraries for redistribution.
 
-   The port loads FFmpeg dynamically for AAC/H.264. Supply a compatible
-   `libavcodec`/`libavformat`/`libavutil` trio via firmware or the runtime directory
-   (for example, `libavcodec.so.61`, `libavformat.so.61`, `libavutil.so.59` for
-   FFmpeg 7.1). The release step checks the transitive ELF dependencies of
-   bundled libraries too.
-3. Start the runner service and check that the `roku-idk` runner shows **Idle**
-   in the Runners list. In **Settings → Secrets and variables → Actions →
-   Variables**, create the repository variable `ROKU_RELEASE_ENABLED` with
-   value `true`. This confirms setup so the preflight can queue the build. If
-   the runner goes offline, the build waits for it; setting the variable alone
-   cannot produce a release.
+2. Upload the archive to access-controlled storage. Under **Settings → Secrets
+   and variables → Actions**, set:
+
+   | Type | Name | Value |
+   | --- | --- | --- |
+   | Secret | `ROKU_SDK_URL` | Private HTTPS download URL (for example, a signed URL that is still valid when the job starts). |
+   | Variable | `ROKU_SDK_SHA256` | The SHA-256 digest from `sha256sum` for that exact archive. |
+
+   Do not post the URL or SDK in chat, issues, or the repository. The workflow
+   verifies the digest before extraction, and never caches or uploads the SDK.
+   `ROKU_RELEASE_ENABLED` is no longer needed. If the URL or digest is missing,
+   preflight fails before checking out or building Cobalt.
+
+3. If the standard `ubuntu-24.04` runner runs out of disk, memory, or time,
+   use the optional Actions variable `ROKU_HOSTED_BUILD_RUNNER` to select a
+   **larger GitHub-hosted Ubuntu x64** runner, if available on your plan. The job
+   will reject a self-hosted runner. The workflow installs the host build
+   dependencies and pinned Depot Tools, then syncs the pinned Cobalt sources
+   and runs the build hooks automatically.
 
 ### Publish
 
@@ -102,9 +108,13 @@ extracts the SDK's image and verifies that all staged files survived packaging.
 Only that ZIP is passed to the publishing job. These checks are not a substitute
 for launching the app on the intended device.
 
-### Local build on the provisioned host
+### Optional local build for debugging
 
-After running `gclient sync` and the hooks, from the Cobalt checkout:
+For local development only, install the SDK with the toolchain described above
+and set `ROKU_SDK_ROOT`, `ROKU_SYSROOT`, `ROKU_IDK_PACK_ARGS`, and
+`ROKU_FIRMWARE_LIBS_FILE`. Set `ROKU_RUNTIME_LIB_DIR` and
+`ROKU_IDK_UNSQUASHFS` if needed. After running `gclient sync` and the hooks,
+from the Cobalt checkout:
 
 ```sh
 python3 third_party/starboard/roku/release/package.py check-sdk
